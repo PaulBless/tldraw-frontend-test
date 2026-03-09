@@ -1,0 +1,290 @@
+// camera tool
+import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { createShapeId } from '@tldraw/tldraw'
+
+function CameraTool({ editor, onClose }) {
+  const [isCropping, setIsCropping] = useState(false)
+  const [cropBounds, setCropBounds] = useState(null)
+  const cropStartRef = useRef(null)
+  const cropShapeRef = useRef(null)
+  const isActiveRef = useRef(true)
+
+  // Create crop rectangle shape
+  const createCropShape = useCallback((point) => {
+    return {
+      id: createShapeId(),
+      type: 'geo',
+      x: point.x,
+      y: point.y,
+      props: {
+        geo: 'rectangle',
+        color: 'blue',
+        size: 'm',
+        dash: 'dashed',
+        fill: 'none',
+        strokeWidth: 2,
+        opacity: 0.5,
+        w: 1,
+        h: 1
+      }
+    }
+  }, [])
+
+  // Update crop rectangle
+  const updateCropShape = useCallback((start, end) => {
+    if (!cropShapeRef.current || !editor) return
+
+    const x = Math.min(start.x, end.x)
+    const y = Math.min(start.y, end.y)
+    const w = Math.abs(end.x - start.x)
+    const h = Math.abs(end.y - start.y)
+
+    editor.updateShape({
+      id: cropShapeRef.current.id,
+      type: 'geo',
+      x,
+      y,
+      props: {
+        ...cropShapeRef.current.props,
+        w,
+        h
+      }
+    })
+
+    setCropBounds({ x, y, width: w, height: h })
+  }, [editor])
+
+  // Export cropped area as image
+  const exportAsImage = useCallback(async () => {
+    if (!cropBounds || !editor || !isActiveRef.current) return
+
+    try {
+      const blob = await editor.toImage({
+        bounds: cropBounds,
+        scale: 2,
+        format: 'png',
+        quality: 1
+      })
+
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.download = `canvas-crop-${Date.now()}.png`
+      link.href = url
+      link.click()
+
+      setTimeout(() => URL.revokeObjectURL(url), 100)
+      
+      cancelCrop()
+    } catch (error) {
+      console.error('Failed to export image:', error)
+    }
+  }, [cropBounds, editor])
+
+  // Handle pointer down
+  const handlePointerDown = useCallback(() => {
+    if (!editor || !isActiveRef.current) return
+
+    const point = editor.inputs.currentPagePoint
+    cropStartRef.current = point
+    setIsCropping(true)
+
+    const shape = createCropShape(point)
+    editor.createShapes([shape])
+    cropShapeRef.current = shape
+  }, [editor, createCropShape])
+
+  // Handle pointer move
+  const handlePointerMove = useCallback(() => {
+    if (!isCropping || !cropStartRef.current || !editor || !isActiveRef.current) return
+
+    const point = editor.inputs.currentPagePoint
+    updateCropShape(cropStartRef.current, point)
+  }, [isCropping, editor, updateCropShape])
+
+  // Handle pointer up
+  const handlePointerUp = useCallback(() => {
+    if (!isCropping || !isActiveRef.current) return
+    // Crop completed - keep rectangle for confirmation
+  }, [isCropping])
+
+  // Cancel cropping
+  const cancelCrop = useCallback(() => {
+    if (cropShapeRef.current && editor) {
+      editor.deleteShapes([cropShapeRef.current.id])
+    }
+    setIsCropping(false)
+    setCropBounds(null)
+    cropStartRef.current = null
+    cropShapeRef.current = null
+  }, [editor])
+
+  useEffect(() => {
+    if (!editor) return
+
+    isActiveRef.current = true
+    console.log('CameraTool activated')
+
+    // In tldraw v4, on() returns unsubscribe functions directly
+    const unsubscribePointerDown = editor.on('pointer_down', handlePointerDown)
+    const unsubscribePointerMove = editor.on('pointer_move', handlePointerMove)
+    const unsubscribePointerUp = editor.on('pointer_up', handlePointerUp)
+
+    // Set cursor
+    editor.setCursor({ type: 'cross', rotation: 0 })
+
+    return () => {
+      isActiveRef.current = false
+      console.log('CameraTool deactivated')
+      
+      // Call unsubscribe functions directly
+      if (unsubscribePointerDown) unsubscribePointerDown()
+      if (unsubscribePointerMove) unsubscribePointerMove()
+      if (unsubscribePointerUp) unsubscribePointerUp()
+      
+      editor.setCursor({ type: 'default', rotation: 0 })
+      cancelCrop()
+    }
+  }, [editor, handlePointerDown, handlePointerMove, handlePointerUp, cancelCrop])
+
+  return (
+    <>
+      <div className="tool-overlay" style={{ pointerEvents: 'all', zIndex: 1000 }}>
+        <div className="tool-instructions">
+          <p>📸 Camera Tool Active</p>
+          <p className="small">Click and drag to select area to capture</p>
+          <button onClick={onClose} className="close-button">✕</button>
+        </div>
+      </div>
+
+      {cropBounds && (
+        <div className="crop-controls" style={{ zIndex: 1001 }}>
+          <button onClick={cancelCrop} className="secondary">
+            Cancel
+          </button>
+          <button onClick={exportAsImage} className="primary">
+            📸 Capture Selection
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
+export default CameraTool
+
+
+// pintool
+import React, { useEffect, useRef } from 'react'
+import { createShapeId } from '@tldraw/tldraw'
+
+function PinTool({ editor, onClose }) {
+  const isActiveRef = useRef(true)
+
+  useEffect(() => {
+    if (!editor) return
+
+    isActiveRef.current = true
+    console.log('PinTool activated')
+
+    // Create a custom tool handler
+    const handleEvent = (event) => {
+      if (!isActiveRef.current) return
+      
+      if (event.type === 'click') {
+        const { x, y } = editor.inputs.currentPagePoint
+        console.log('Creating pin at:', { x, y })
+
+        try {
+          // Create pin shape
+          const pinShape = {
+            id: createShapeId(),
+            type: 'geo',
+            x: x - 15,
+            y: y - 30,
+            props: {
+              geo: 'ellipse',
+              color: 'red',
+              size: 'm',
+              fill: 'solid',
+              w: 30,
+              h: 30,
+              text: '📍',
+              align: 'middle',
+              verticalAlign: 'middle'
+            }
+          }
+          
+          editor.createShapes([pinShape])
+
+          // Find overlapping shapes
+          const shapes = editor.getCurrentPageShapes()
+          const overlappingShapes = []
+          
+          const pinBounds = editor.getShapePageBounds(pinShape.id)
+          
+          if (pinBounds) {
+            for (const shape of shapes) {
+              if (shape.id === pinShape.id) continue
+              
+              const shapeBounds = editor.getShapePageBounds(shape.id)
+              if (!shapeBounds) continue
+
+              const overlaps = !(
+                shapeBounds.x > pinBounds.x + pinBounds.w ||
+                shapeBounds.x + shapeBounds.w < pinBounds.x ||
+                shapeBounds.y > pinBounds.y + pinBounds.h ||
+                shapeBounds.y + shapeBounds.h < pinBounds.y
+              )
+
+              if (overlaps) overlappingShapes.push(shape)
+            }
+          }
+
+          if (overlappingShapes.length >= 2) {
+            const shapeIdsToAttach = [pinShape.id, ...overlappingShapes.map(s => s.id)]
+            editor.groupShapes(shapeIdsToAttach)
+            editor.select(shapeIdsToAttach[0])
+          } else {
+            editor.select(pinShape.id)
+          }
+        } catch (error) {
+          console.error('Error creating pin:', error)
+        }
+      }
+    }
+
+    // Add event listener to the editor's container
+    const container = editor.getContainer()
+    if (container) {
+      container.addEventListener('click', handleEvent)
+    }
+
+    // Set cursor
+    editor.setCursor({ type: 'cross', rotation: 0 })
+
+    return () => {
+      isActiveRef.current = false
+      console.log('PinTool deactivated')
+      
+      // Remove event listener
+      if (container) {
+        container.removeEventListener('click', handleEvent)
+      }
+      
+      editor.setCursor({ type: 'default', rotation: 0 })
+    }
+  }, [editor])
+
+  return (
+    <div className="tool-overlay" style={{ pointerEvents: 'all', zIndex: 1000 }}>
+      <div className="tool-instructions">
+        <p>📍 Pin Tool Active</p>
+        <p className="small">Click anywhere to place a pin</p>
+        <p className="small">Pins on overlapping shapes will attach them</p>
+        <button onClick={onClose} className="close-button">✕</button>
+      </div>
+    </div>
+  )
+}
+
+export default PinTool

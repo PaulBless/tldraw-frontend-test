@@ -1,0 +1,126 @@
+import React, { useState, useRef, useCallback } from 'react'
+import { Tldraw } from '@tldraw/tldraw'
+import '@tldraw/tldraw/tldraw.css'
+import PDFViewer from './components/PDFViewer'
+import Toolbar from './components/Toolbar'
+import PinTool from './components/PinTool'
+import CameraTool from './components/CameraTool'
+import { usePDF } from './hooks/usePDF'
+
+function App() {
+  const [editor, setEditor] = useState(null)
+  const [activeTool, setActiveTool] = useState(null)
+  const { pdfDoc, currentPage, loadPDF, changePage } = usePDF()
+  const canvasContainerRef = useRef(null)
+
+  const handleToolSelect = useCallback((tool) => {
+    setActiveTool(prev => prev === tool ? null : tool)
+  }, [])
+
+  const handlePDFUpload = useCallback(async (file) => {
+    await loadPDF(file)
+  }, [loadPDF])
+
+  const handleMount = useCallback((editor) => {
+    setEditor(editor)
+    console.log('Editor mounted:', editor)
+  }, [])
+
+  return (
+    <div className="app">
+      <header className="app-header">
+        <h1>tldraw test app</h1>
+        <Toolbar
+          activeTool={activeTool}
+          onToolSelect={handleToolSelect}
+          onPDFUpload={handlePDFUpload}
+        />
+      </header>
+
+      <div className="app-container">
+        {pdfDoc && (
+          <PDFViewer
+            pdfDoc={pdfDoc}
+            currentPage={currentPage}
+            onPageChange={changePage}
+          />
+        )}
+
+        <div className="canvas-container" ref={canvasContainerRef}>
+          <Tldraw
+            onMount={handleMount}
+            className="tldraw-canvas"
+          />
+          
+          {activeTool === 'pin' && editor && (
+            <PinTool 
+              editor={editor} 
+              onClose={() => setActiveTool(null)}
+            />
+          )}
+          
+          {activeTool === 'camera' && editor && (
+            <CameraTool 
+              editor={editor} 
+              onClose={() => setActiveTool(null)}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default App
+
+
+// toolbar old
+import React, { useCallback } from 'react'
+
+const TOOLS = [
+  { id: 'pin', label: 'Pin Tool', icon: '📍' },
+  { id: 'camera', label: 'Camera Tool', icon: '📸' }
+]
+
+function Toolbar({ activeTool, onToolSelect, onPDFUpload }) {
+  const handleFileUpload = useCallback((event) => {
+    const file = event.target.files[0]
+    if (file) {
+      onPDFUpload(file)
+    }
+  }, [onPDFUpload])
+
+  return (
+    <div className="toolbar">
+      <div className="tool-group">
+        {TOOLS.map(tool => (
+          <button
+            key={tool.id}
+            className={`tool-button ${activeTool === tool.id ? 'active' : ''}`}
+            onClick={() => onToolSelect(tool.id)}
+            title={tool.label}
+          >
+            <span className="tool-icon">{tool.icon}</span>
+            <span className="tool-label">{tool.label}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="tool-group">
+        <label htmlFor="pdf-upload" className="upload-button">
+          <span className="tool-icon">📄</span>
+          <span>Upload PDF</span>
+        </label>
+        <input
+          id="pdf-upload"
+          type="file"
+          accept=".pdf"
+          onChange={handleFileUpload}
+          style={{ display: 'none' }}
+        />
+      </div>
+    </div>
+  )
+}
+
+export default Toolbar
